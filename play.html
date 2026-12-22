@@ -41,9 +41,9 @@
   <h1>Pixel Bat</h1>
   <p>Enter the four letters on the big screen.</p>
   <input id="code" placeholder="CODE" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Game code">
-  <div class="roles"><button id="r-bat" aria-pressed="true">Bat</button><button id="r-pit" aria-pressed="false">Pitch</button></div>
   <button id="join">Join the game</button>
   <p id="err" role="alert"></p>
+  <p>You bat, then you pitch. The phone tells you which.</p>
   <p>Hold on tight, and make sure nobody is standing near you.</p>
 </div>
 <div class="v" id="v-play" hidden>
@@ -57,7 +57,7 @@
 <script>
 (function(){
 var $=function(i){return document.getElementById(i);},clamp=function(v,a,b){return v<a?a:v>b?b:v;};
-var role='batter',code='',peer=null,conn=null,joined=false,leaving=false,retry=null;
+var side='',role='batter',code='',peer=null,conn=null,joined=false,leaving=false,retry=null;
 var offset=0,rtt=0,synced=false,armed=true;
 /* the same phone keeps the same id, so it can get its seat back */
 var ID;try{ID=sessionStorage.getItem('pb-id');}catch(e){}ID=ID||Math.random().toString(36).slice(2);try{sessionStorage.setItem('pb-id',ID);}catch(e){}
@@ -91,8 +91,6 @@ function onMotion(e){
 }
 
 /* ---------- joining ---------- */
-function setRole(r){role=r;$('r-bat').setAttribute('aria-pressed',r==='batter');$('r-pit').setAttribute('aria-pressed',r==='pitcher');}
-$('r-bat').onclick=function(){setRole('batter');};$('r-pit').onclick=function(){setRole('pitcher');};
 var q=/[?&]code=([A-Za-z]{4})\b/.exec(location.search);if(q)$('code').value=q[1].toUpperCase();
 $('join').onclick=function(){
   code=$('code').value.trim().toUpperCase();if(!/^[A-Z]{4}$/.test(code)){fail('That code needs four letters. Check the big screen.');return;}
@@ -128,7 +126,7 @@ function lost(msg){
 function status(){$('link').className='';$('link').textContent=Math.round(rtt)+' ms';}
 function pad(cls,t,s){$('pad').className=cls;$('pad').textContent=t;var e=document.createElement('small');e.textContent=s||'';$('pad').appendChild(e);}
 function idle(){role==='pitcher'?pad('','Wait for the batter','The mound lights up when it\u2019s your pitch'):pad('','Watch the big screen','Swing as the ball reaches the plate');}
-function showPlay(){joined=true;$('v-join').hidden=true;$('v-play').hidden=false;$('who').textContent=role==='pitcher'?'Pitcher':'Batter';$('pguide').hidden=role!=='pitcher';$('bguide').hidden=role==='pitcher';idle();awake();
+function showPlay(){joined=true;$('v-join').hidden=true;$('v-play').hidden=false;$('who').textContent=(side?side.charAt(0)+side.slice(1).toLowerCase()+': ':'')+(role==='pitcher'?'pitching':'batting');$('pguide').hidden=role!=='pitcher';$('bguide').hidden=role==='pitcher';idle();awake();
   setTimeout(function(){if(!seen)pad('','No motion yet','This device isn\u2019t reporting movement. Try your phone\u2019s main browser.');},2500);}
 
 /* ---------- clock: keep the best recent samples, and keep checking for drift ---------- */
@@ -146,7 +144,7 @@ function onPong(m){
 }
 function onData(m){
   if(m.k==='pong'){onPong(m);return;}
-  if(m.k==='seat'){role=m.role;showPlay();return;}
+  if(m.k==='seat'){var ch=joined&&role!==m.role;role=m.role;side=m.team||'';showPlay();if(ch&&navigator.vibrate)navigator.vibrate([60,60,60]);return;}
   if(m.k==='full'){joined=false;leaving=true;$('v-play').hidden=true;$('v-join').hidden=false;fail('That game already has a batter and a pitcher.');leaving=false;return;}
   if(m.k==='live'||m.k==='yourturn'){armed=true;role==='pitcher'?pad('live','Throw it','Your wrist picks the pitch'):pad('live','Swing','');return;}
   if(m.k==='hit'){pad('hit',Math.round(m.ev)+' mph','Off the bat');crack(m.q);if(navigator.vibrate)navigator.vibrate(m.q>.7?[45,25,70]:[30]);return;}
@@ -160,7 +158,7 @@ function fire(b){
     var over=b.ab,side=b.ag,t='fastball';if(Math.abs(over)>38&&Math.abs(over)>Math.abs(side))t='curve';else if(Math.abs(side)>34)t='slider';else if(b.g<9.5)t='change';
     var u=b.pre,lat=Math.asin(clamp(-u.x,-1,1))*57.3,el=Math.asin(clamp(u.y,-1,1))*57.3;      /* right edge down = aim right. top of the phone up = aim up */
     pad('swung',NAMES[t],Math.round(b.g)+' g');
-    conn.send({k:'throw',type:t,px:clamp(lat/32*1.4,-1.5,1.5),pz:clamp(1.4+(el+5)/55*2.4,.9,4.1)});
+    conn.send({k:'throw',type:t,g:Math.round(b.g*10)/10,px:clamp(lat/32*1.4,-1.5,1.5),pz:clamp(1.4+(el+5)/55*2.4,.9,4.1)});
   }else{
     var v=clamp(b.vt>.5?b.vu/b.vt*1.15:0,-1,1);
     pad('swung',Math.round(b.g)+' g',v>.15?'Swinging up':v<-.15?'Swinging down':'Level swing');
